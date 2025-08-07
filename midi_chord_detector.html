@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rilevatore MIDI e Accordatore</title>
+  <style>
+    body { margin: 0; padding: 0; background: #f5f5f5; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; }
+    #chord-name { margin: 20px; font-size: 2rem; color: #333; }
+    #keyboard { position: relative; user-select: none; overflow-x: auto; white-space: nowrap; }
+    .white-key, .black-key { position: absolute; border: 1px solid #ccc; box-sizing: border-box; }
+    .white-key { width: 40px; height: 200px; background: white; z-index: 1; }
+    .white-key.active { background: red; }
+    .black-key { width: 28px; height: 120px; background: black; z-index: 2; margin-left: -14px; }
+    .black-key.active { background: darkred; }
+  </style>
+</head>
+<body>
+  <div id="chord-name">Accordo: -</div>
+  <div id="keyboard"></div>
+
+  <script>
+  const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const KEYBOARD = document.getElementById('keyboard');
+  const startNote = 36, endNote = 84;
+  const whiteOrder = ['C','D','E','F','G','A','B'];
+  const keys = {};
+
+  let whiteIndex = 0;
+  for (let midi = startNote; midi <= endNote; midi++) {
+    const note = NOTE_NAMES[midi % 12];
+    const isBlack = note.includes('#');
+    if (!isBlack) {
+      const key = document.createElement('div');
+      key.classList.add('white-key');
+      key.style.left = (whiteIndex * 40) + 'px';
+      KEYBOARD.appendChild(key);
+      keys[midi] = key;
+      whiteIndex++;
+    }
+  }
+  whiteIndex = 0;
+  for (let midi = startNote; midi <= endNote; midi++) {
+    const note = NOTE_NAMES[midi % 12];
+    const isBlack = note.includes('#');
+    if (!isBlack) whiteIndex++;
+    else {
+      const key = document.createElement('div');
+      key.classList.add('black-key');
+      key.style.left = ((whiteIndex - 1) * 40 + 30) + 'px';
+      KEYBOARD.appendChild(key);
+      keys[midi] = key;
+    }
+  }
+
+  let activeNotes = new Set();
+  const CHORDS = {
+    '0,4,7': 'Maggiore',
+    '0,3,7': 'Minore',
+    '0,4,8': 'Aumentato',
+    '0,3,6': 'Diminuito',
+    '0,4,7,10': 'Dominante7',
+    '0,4,7,11': 'Grande7',
+    '0,3,7,10': 'Min7',
+    '0,3,6,10': 'Mezza-dim7',
+    '0,3,6,9': 'Dim7',
+    '0,5,7': 'Sus4',
+    '0,2,7': 'Sus2'
+  };
+
+  function getChordName(notes) {
+    if (notes.length === 0) return '-';
+    const pcs = notes.map(n => n % 12).sort((a,b)=>a-b);
+    const unique = [...new Set(pcs)];
+    for (let i=0; i<unique.length; i++) {
+      const root = unique[i];
+      const intervals = unique.map(pc => (pc - root + 12) % 12).sort((a,b)=>a-b);
+      const key = intervals.join(',');
+      if (CHORDS[key]) return NOTE_NAMES[root] + ' ' + CHORDS[key];
+    }
+    return 'Sconosciuto';
+  }
+
+  function updateDisplay() {
+    Object.entries(keys).forEach(([midi, el]) => {
+      el.classList.toggle('active', activeNotes.has(+midi));
+    });
+    const chordEl = document.getElementById('chord-name');
+    chordEl.textContent = 'Accordo: ' + getChordName([...activeNotes]);
+  }
+
+  if (navigator.requestMIDIAccess) {
+    navigator.requestMIDIAccess().then(midiAccess => {
+      midiAccess.inputs.forEach(input => {
+        input.onmidimessage = e => {
+          const [status, note, velocity] = e.data;
+          const cmd = status & 0xf0;
+          if (cmd === 0x90 && velocity > 0) {
+            activeNotes.add(note);
+          } else if ((cmd === 0x80) || (cmd === 0x90 && velocity === 0)) {
+            activeNotes.delete(note);
+          }
+          updateDisplay();
+        };
+      });
+      midiAccess.onstatechange = () => location.reload();
+    }, () => {
+      alert('Impossibile accedere ai dispositivi MIDI.');
+    });
+  } else {
+    alert('Web MIDI API non supportata in questo browser.');
+  }
+  </script>
+</body>
+</html>
